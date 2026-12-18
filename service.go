@@ -121,6 +121,21 @@ func (s *XiaohongshuService) SubmitLoginCode(ctx context.Context, code string) (
 	return &SubmitLoginCodeResponse{Submitted: true, Message: "验证码已提交，验证通过后登录态自动保存"}, nil
 }
 
+// LoginState 返回该 uid 的扫码会话状态与本地登录态判定。
+// state: no_session（无进行中会话）/ waiting_scan（已出码待扫码）/
+// waiting_code（已扫码，页面出现验证码输入框）。
+func (s *XiaohongshuService) LoginState(ctx context.Context, since time.Time) (string, bool) {
+	uid := users.FromContext(ctx)
+	state := "no_session"
+	if w := s.logins.waiting(uid); w != nil {
+		state = "waiting_scan"
+		if w.needCode {
+			state = "waiting_code"
+		}
+	}
+	return state, s.HasSavedLogin(ctx, since)
+}
+
 // HasSavedLogin 检查本地登录态文件是否存在，不起浏览器。
 // since 非零时要求文件保存时间晚于它（区分陈旧 cookie 与本次新扫码）。
 func (s *XiaohongshuService) HasSavedLogin(ctx context.Context, since time.Time) bool {
@@ -197,7 +212,9 @@ func (s *XiaohongshuService) waitScanInBackground(
 		defer cancel()
 		defer s.logins.finish(uid, seq)
 
-		if loginAction.WaitForLogin(ctxTimeout) {
+		if loginAction.PollLoginState(ctxTimeout, func(needCode bool) {
+			s.logins.setNeedCode(uid, needCode)
+		}) {
 			if err := saveCookies(users.WithUser(context.Background(), uid), page); err != nil {
 				logrus.Errorf("扫码成功但保存 cookies 失败，会话 #%d: %v", seq, err)
 				return

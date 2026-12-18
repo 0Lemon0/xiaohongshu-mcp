@@ -113,6 +113,56 @@ func (a *LoginAction) FetchQrcodeImage(ctx context.Context) (string, bool, error
 	return *src, false, nil
 }
 
+// codeInputSelectors 扫码后风控短信验证弹窗的输入框候选选择器。
+var codeInputSelectors = []string{
+	"input[placeholder*='验证码']",
+	".login-container input:not([type='password'])",
+	"input[placeholder*='验证']",
+}
+
+// PollLoginState 轮询等待扫码结果：登录完成返回 true；每轮把「验证码输入框
+// 是否出现」 Sticky 上报给 onNeedCode（风控短信场景的人工介入信号）。
+func (a *LoginAction) PollLoginState(ctx context.Context, onNeedCode func(bool)) bool {
+	pp := a.page.Context(ctx)
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	needCode := false
+
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+			if el, err := pp.Element(".main-container .user .link-wrapper .channel"); err == nil && el != nil {
+				return true
+			}
+			if needCode {
+				continue
+			}
+			for _, sel := range codeInputSelectors {
+				els, err := pp.Elements(sel)
+				if err != nil {
+					continue
+				}
+				visible := false
+				for _, el := range els {
+					if ok, _ := humanize.CheckVisible(el); ok {
+						visible = true
+						break
+					}
+				}
+				if visible {
+					needCode = true
+					if onNeedCode != nil {
+						onNeedCode(true)
+					}
+					break
+				}
+			}
+		}
+	}
+}
+
 func (a *LoginAction) WaitForLogin(ctx context.Context) bool {
 	pp := a.page.Context(ctx)
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -136,11 +186,7 @@ func (a *LoginAction) WaitForLogin(ctx context.Context) bool {
 func (a *LoginAction) SubmitVerificationCode(ctx context.Context, code string) error {
 	pp := a.page.Context(ctx).Timeout(30 * time.Second)
 
-	input, err := firstVisibleInput(pp, []string{
-		"input[placeholder*='验证码']",
-		".login-container input:not([type='password'])",
-		"input[placeholder*='验证']",
-	}, 6*time.Second)
+	input, err := firstVisibleInput(pp, codeInputSelectors, 6*time.Second)
 	if err != nil {
 		return errors.New("当前页面没有验证码输入框（可能未触发短信验证，或已完成登录）")
 	}

@@ -22,10 +22,11 @@ type loginSessions struct {
 // pendingLogin 某个用户当前在等扫码的会话。seq 用于 finish 自校验：
 // 只有仍然是当前会话时才清登记，旧会话的收尾不会顶掉新会话。
 type pendingLogin struct {
-	seq    uint64
-	cancel func()
-	action *xiaohongshu.LoginAction
-	page   *rod.Page
+	seq      uint64
+	cancel   func()
+	action   *xiaohongshu.LoginAction
+	page     *rod.Page
+	needCode bool
 }
 
 // start 结束该 uid 上一个待扫码会话（如果有），登记新的，返回本次会话的序号。
@@ -56,6 +57,16 @@ func (l *loginSessions) waiting(uid string) *pendingLogin {
 		return nil
 	}
 	return &w
+}
+
+// setNeedCode 更新该 uid 会话的「等待短信验证码」标志。
+func (l *loginSessions) setNeedCode(uid string, v bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if cur, ok := l.sessions[uid]; ok && cur.needCode != v {
+		cur.needCode = v
+		l.sessions[uid] = cur
+	}
 }
 
 // finish 会话自己结束时清理登记。仅当它仍是该 uid 的当前会话才清，

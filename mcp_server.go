@@ -88,9 +88,9 @@ type LoginCodeArgs struct {
 	Code string `json:"code" jsonschema:"用户手机收到的短信验证码"`
 }
 
-// CheckLoginSavedArgs 本地登录态检查参数
-type CheckLoginSavedArgs struct {
-	Since string `json:"since,omitempty" jsonschema:"时间下限（RFC3339）。仅当登录态保存时间晚于它才算已保存；不填只查文件是否存在"`
+// LoginStateArgs 扫码会话状态查询参数
+type LoginStateArgs struct {
+	Since string `json:"since,omitempty" jsonschema:"取码时刻（RFC3339）。cookies 保存时间晚于它才判定登录完成，防陈旧登录态误判"`
 }
 
 // PostCommentArgs 发表评论的参数
@@ -241,18 +241,18 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	// 工具 3: 本地登录态检查（零浏览器成本）
+	// 工具 3: 扫码会话状态查询（零浏览器成本，供绑定弹窗轮询）
 	mcp.AddTool(server,
 		&mcp.Tool{
-			Name:        "check_login_saved",
-			Description: "检查当前用户本地登录态是否已保存（cookies 文件，不起浏览器）",
+			Name:        "login_state",
+			Description: "查询当前用户的扫码会话状态与本地登录态",
 			Annotations: &mcp.ToolAnnotations{
-				Title:        "Check Login Saved",
+				Title:        "Login State",
 				ReadOnlyHint: true,
 			},
 		},
-		withPanicRecovery("check_login_saved", func(ctx context.Context, req *mcp.CallToolRequest, args CheckLoginSavedArgs) (*mcp.CallToolResult, any, error) {
-			result := appServer.handleCheckLoginSaved(ctx, args.Since)
+		withPanicRecovery("login_state", func(ctx context.Context, req *mcp.CallToolRequest, args LoginStateArgs) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleLoginState(ctx, args.Since)
 			return convertToMCPResult(result), nil, nil
 		}),
 	)
