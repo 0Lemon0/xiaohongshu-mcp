@@ -85,7 +85,10 @@ func (s *AppServer) handleGetLoginQrcode(ctx context.Context) *MCPToolResult {
 		return now.Add(d).Format("2006-01-02 15:04:05")
 	}()
 
-	// 已登录：文本 + 图片
+	// 文本提示 + 图片 + 原始 data URL 文本。
+	// data URL 单独放一个文本块：部分 MCP 客户端只把 ImageContent 当图像
+	// 喂给模型（模型看得见但读不出 base64），或直接丢弃；文本块保证
+	// 模型能拿到原始数据转发给其他工具（如推送展示）。
 	contents := []MCPContent{
 		{Type: "text", Text: "请用小红书 App 在 " + deadline + " 前扫码登录 👇"},
 		{
@@ -93,6 +96,7 @@ func (s *AppServer) handleGetLoginQrcode(ctx context.Context) *MCPToolResult {
 			MimeType: "image/png",
 			Data:     strings.TrimPrefix(result.Img, "data:image/png;base64,"),
 		},
+		{Type: "text", Text: result.Img},
 	}
 	return &MCPToolResult{Content: contents}
 }
