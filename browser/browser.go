@@ -92,9 +92,14 @@ func NewBrowser(headless bool, options ...Option) *headless_browser.Browser {
 	}
 
 	// 固定指纹 seed（由调用方经 Option 传入，env 读取放在入口层）。
-	// 多用户未显式设 seed 时，由 uid 派生稳定 seed。
+	// 多用户未显式设 seed 时，优先沿用该用户会话文件里绑定的 seed
+	// （与登录时的指纹保持一致，避免风控异动），没有才由 uid 派生。
 	if cfg.fingerprintSeed <= 0 && cfg.user != "" {
-		cfg.fingerprintSeed = users.FingerprintSeed(cfg.user)
+		if seed := cookies.NewLoadCookie(users.CookiePath(cfg.user)).LoadSeed(); seed > 0 {
+			cfg.fingerprintSeed = seed
+		} else {
+			cfg.fingerprintSeed = users.FingerprintSeed(cfg.user)
+		}
 	}
 	if cfg.fingerprintSeed > 0 {
 		opts = append(opts, headless_browser.WithFingerprintSeed(cfg.fingerprintSeed))
