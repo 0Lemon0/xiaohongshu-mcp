@@ -102,6 +102,7 @@ type UserProfileRequest struct {
 	UserID    string `json:"user_id" binding:"required"`
 	XsecToken string `json:"xsec_token" binding:"required"`
 	Tab       string `json:"tab,omitempty"`
+	Limit     int    `json:"limit,omitempty"` // 翻页加载的目标条数，0 只取首屏
 }
 
 // LikeFeedRequest 点赞/取消点赞请求

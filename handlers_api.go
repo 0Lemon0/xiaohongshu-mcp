@@ -212,7 +212,7 @@ func (s *AppServer) userProfileHandler(c *gin.Context) {
 		return
 	}
 
-	result, err := s.xiaohongshuService.UserProfile(c.Request.Context(), req.UserID, req.XsecToken, req.Tab)
+	result, err := s.xiaohongshuService.UserProfile(c.Request.Context(), req.UserID, req.XsecToken, req.Tab, req.Limit)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "GET_USER_PROFILE_FAILED",
 			"获取用户主页失败", err.Error())
@@ -325,7 +325,7 @@ func healthHandler(c *gin.Context) {
 // myProfileHandler 我的信息
 func (s *AppServer) myProfileHandler(c *gin.Context) {
 	// 获取当前登录用户信息
-	result, err := s.xiaohongshuService.GetMyProfile(c.Request.Context(), c.Query("tab"))
+	result, err := s.xiaohongshuService.GetMyProfile(c.Request.Context(), c.Query("tab"), queryLimit(c))
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "GET_MY_PROFILE_FAILED",
 			"获取我的主页失败", err.Error())
@@ -410,4 +410,13 @@ func (s *AppServer) likeNotificationHandler(c *gin.Context) {
 	}
 
 	respondSuccess(c, map[string]any{"data": result}, "操作成功")
+}
+
+// queryLimit 解析可选的 limit 查询参数，非法或负数返回 0。
+func queryLimit(c *gin.Context) int {
+	n, err := strconv.Atoi(c.Query("limit"))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }

@@ -74,11 +74,13 @@ type UserProfileArgs struct {
 	UserID    string `json:"user_id" jsonschema:"小红书用户ID，从Feed列表获取"`
 	XsecToken string `json:"xsec_token" jsonschema:"访问令牌，从Feed列表的xsecToken字段获取"`
 	Tab       string `json:"tab,omitempty" jsonschema:"主页 tab: note(笔记,默认)|fav(收藏)|liked(点赞)。收藏和点赞可能被对方设为不公开"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"翻页加载的目标条数（可选）。0或不填只取首屏；>0时滚动加载直到达到该条数或到底"`
 }
 
 // MyProfileArgs 我的主页参数
 type MyProfileArgs struct {
-	Tab string `json:"tab,omitempty" jsonschema:"主页 tab: note(笔记,默认)|fav(收藏)|liked(点赞)"`
+	Tab   string `json:"tab,omitempty" jsonschema:"主页 tab: note(笔记,默认)|fav(收藏)|liked(点赞)"`
+	Limit int    `json:"limit,omitempty" jsonschema:"翻页加载的目标条数（可选）。0或不填只取首屏；>0时滚动加载直到达到该条数或到底"`
 }
 
 // PostCommentArgs 发表评论的参数
@@ -370,6 +372,7 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 				"user_id":    args.UserID,
 				"xsec_token": args.XsecToken,
 				"tab":        args.Tab,
+				"limit":      args.Limit,
 			}
 			result := appServer.handleUserProfile(ctx, argsMap)
 			return convertToMCPResult(result), nil, nil
@@ -507,7 +510,7 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 			},
 		},
 		withPanicRecovery("get_my_profile", func(ctx context.Context, req *mcp.CallToolRequest, args MyProfileArgs) (*mcp.CallToolResult, any, error) {
-			result := appServer.handleGetMyProfile(ctx, args.Tab)
+			result := appServer.handleGetMyProfile(ctx, args.Tab, args.Limit)
 			return convertToMCPResult(result), nil, nil
 		}),
 	)
