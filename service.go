@@ -43,13 +43,6 @@ type PublishRequest struct {
 	Products      []string `json:"products,omitempty"`        // 商品关键词列表，用于绑定带货商品
 }
 
-// LoginStatusResponse 登录状态响应
-type LoginStatusResponse struct {
-	IsLoggedIn bool   `json:"is_logged_in"`
-	Username   string `json:"username,omitempty"` // 当前登录账号的昵称
-	UserID     string `json:"user_id,omitempty"`  // 用户唯一标识（个人主页 URL 中的 ID）
-}
-
 // LoginQrcodeResponse 登录扫码二维码
 type LoginQrcodeResponse struct {
 	Timeout    string `json:"timeout"`
@@ -110,6 +103,24 @@ func (s *XiaohongshuService) DeleteCookies(ctx context.Context) error {
 	return cookieLoader.DeleteCookies()
 }
 
+// SubmitLoginCodeResponse 提交登录短信验证码的响应
+type SubmitLoginCodeResponse struct {
+	Submitted bool   `json:"submitted"`
+	Message   string `json:"message"`
+}
+
+// SubmitLoginCode 向该用户等待扫码的浏览器提交短信验证码（风控人工介入）。
+func (s *XiaohongshuService) SubmitLoginCode(ctx context.Context, code string) (*SubmitLoginCodeResponse, error) {
+	w := s.logins.waiting(users.FromContext(ctx))
+	if w == nil {
+		return nil, fmt.Errorf("当前没有进行中的扫码登录会话，请先获取登录二维码")
+	}
+	if err := w.action.SubmitVerificationCode(ctx, code); err != nil {
+		return nil, err
+	}
+	return &SubmitLoginCodeResponse{Submitted: true, Message: "验证码已提交，验证通过后登录态自动保存"}, nil
+}
+
 // HasSavedLogin 检查本地登录态文件是否存在，不起浏览器。
 // since 非零时要求文件保存时间晚于它（区分陈旧 cookie 与本次新扫码）。
 func (s *XiaohongshuService) HasSavedLogin(ctx context.Context, since time.Time) bool {
@@ -118,37 +129,6 @@ func (s *XiaohongshuService) HasSavedLogin(ctx context.Context, since time.Time)
 		return false
 	}
 	return since.IsZero() || fi.ModTime().After(since)
-}
-
-// CheckLoginStatus 检查登录状态
-func (s *XiaohongshuService) CheckLoginStatus(ctx context.Context) (*LoginStatusResponse, error) {
-	b := newBrowser(ctx)
-	defer b.Close()
-
-	page := b.NewPage()
-
-	loginAction := xiaohongshu.NewLogin(page)
-
-	isLoggedIn, err := loginAction.CheckLoginStatus(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	response := &LoginStatusResponse{
-		IsLoggedIn: isLoggedIn,
-	}
-
-	// 已登录时从当前页读取真实账号信息；读不到只记 warn，不影响状态返回。
-	if isLoggedIn {
-		if user, err := loginAction.CurrentUser(ctx); err != nil {
-			logrus.Warnf("failed to get current user info: %v", err)
-		} else {
-			response.Username = user.Nickname
-			response.UserID = user.UserID
-		}
-	}
-
-	return response, nil
 }
 
 // GetLoginQrcode 获取登录的扫码二维码
@@ -209,7 +189,7 @@ func (s *XiaohongshuService) waitScanInBackground(
 ) {
 	uid := users.FromContext(reqCtx)
 	ctxTimeout, cancel := context.WithTimeout(context.Background(), timeout)
-	seq := s.logins.start(uid, cancel)
+	seq := s.logins.start(uid, cancel, loginAction, page)
 	logrus.Infof("等待扫码登录（用户 %q），会话 #%d，超时 %s", uid, seq, timeout)
 
 	go func() {

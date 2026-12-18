@@ -86,7 +86,7 @@ func TestNotificationToolsRegistered(t *testing.T) {
 		names[tool.Name] = true
 	}
 
-	for _, want := range []string{"get_unread_count", "list_notifications", "reply_notification", "like_notification"} {
+	for _, want := range []string{"list_notifications", "reply_notification", "like_notification"} {
 		assert.True(t, names[want], "工具 %s 应已注册", want)
 	}
 }
@@ -105,7 +105,6 @@ func TestNotificationRoutesRegistered(t *testing.T) {
 
 	// 列表接口两个参数都可选，GET 也要能进
 	for _, want := range []string{
-		"GET /api/v1/notifications/unread",
 		"GET /api/v1/notifications/list",
 		"POST /api/v1/notifications/list",
 		"POST /api/v1/notifications/reply",
@@ -127,7 +126,7 @@ func TestProtectedRoutesRequireBearerToken(t *testing.T) {
 		{name: "health remains public", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 		{name: "MCP requires token", method: http.MethodPost, path: "/mcp", wantStatus: http.StatusUnauthorized},
 		{name: "MCP child path requires token", method: http.MethodPost, path: "/mcp/child", wantStatus: http.StatusUnauthorized},
-		{name: "HTTP API requires token", method: http.MethodGet, path: "/api/v1/notifications/unread", wantStatus: http.StatusUnauthorized},
+		{name: "HTTP API requires token", method: http.MethodGet, path: "/api/v1/notifications/list", wantStatus: http.StatusUnauthorized},
 		{name: "CORS preflight remains public", method: http.MethodOptions, path: "/mcp", wantStatus: http.StatusNoContent},
 	}
 

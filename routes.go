@@ -47,10 +47,8 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 	// API 路由组
 	api := protected.Group("/api/v1")
 	{
-		api.GET("/login/status", appServer.checkLoginStatusHandler)
 		api.GET("/login/qrcode", appServer.getLoginQrcodeHandler)
 		api.GET("/login/qr/:qr_id", appServer.loginQrImageHandler)
-		api.DELETE("/login/cookies", appServer.deleteCookiesHandler)
 		api.POST("/publish", appServer.publishHandler)
 		api.POST("/publish_video", appServer.publishVideoHandler)
 		api.GET("/feeds/list", appServer.listFeedsHandler)
@@ -63,7 +61,6 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 		api.POST("/feeds/like", appServer.likeFeedHandler)
 		api.POST("/feeds/favorite", appServer.favoriteFeedHandler)
 		api.GET("/user/me", appServer.myProfileHandler)
-		api.GET("/notifications/unread", appServer.getUnreadCountHandler)
 		api.GET("/notifications/list", appServer.listNotificationsHandler)
 		api.POST("/notifications/list", appServer.listNotificationsHandler)
 		api.POST("/notifications/reply", appServer.replyNotificationHandler)

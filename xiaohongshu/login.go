@@ -3,10 +3,13 @@ package xiaohongshu
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/go-rod/rod"
+	rodinput "github.com/go-rod/rod/lib/input"
 	"github.com/pkg/errors"
+	"github.com/xpzouying/xiaohongshu-mcp/humanize"
 )
 
 type LoginAction struct {
@@ -125,5 +128,66 @@ func (a *LoginAction) WaitForLogin(ctx context.Context) bool {
 				return true
 			}
 		}
+	}
+}
+
+// SubmitVerificationCode 在扫码后弹出的短信验证弹窗里提交验证码。
+// 浏览器仍停在验证页；验证通过后由 WaitForLogin 检测登录态并存 cookie。
+func (a *LoginAction) SubmitVerificationCode(ctx context.Context, code string) error {
+	pp := a.page.Context(ctx).Timeout(30 * time.Second)
+
+	input, err := firstVisibleInput(pp, []string{
+		"input[placeholder*='验证码']",
+		".login-container input:not([type='password'])",
+		"input[placeholder*='验证']",
+	}, 6*time.Second)
+	if err != nil {
+		return errors.New("当前页面没有验证码输入框（可能未触发短信验证，或已完成登录）")
+	}
+
+	if err := humanize.Type(ctx, input, code); err != nil {
+		return errors.Wrap(err, "输入验证码失败")
+	}
+
+	// 点弹窗内的确认按钮（按文本匹配），找不到则回车兜底
+	buttons, err := pp.Elements("button")
+	if err != nil {
+		return errors.Wrap(err, "查找提交按钮失败")
+	}
+	for _, el := range buttons {
+		text, err := el.Text()
+		if err != nil {
+			continue
+		}
+		if strings.Contains(text, "确定") || strings.Contains(text, "登录") ||
+			strings.Contains(text, "提交") || strings.Contains(text, "验证") {
+			if err := humanize.Click(el); err != nil {
+				return errors.Wrap(err, "点击提交按钮失败")
+			}
+			return nil
+		}
+	}
+	return errors.Wrap(pp.Keyboard.Press(rodinput.Enter), "未找到提交按钮，回车提交失败")
+}
+
+// firstVisibleInput 在等待窗口内按候选选择器查找第一个可见输入框。
+func firstVisibleInput(pp *rod.Page, selectors []string, wait time.Duration) (*rod.Element, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		for _, sel := range selectors {
+			els, err := pp.Elements(sel)
+			if err != nil {
+				continue
+			}
+			for _, el := range els {
+				if visible, _ := humanize.CheckVisible(el); visible {
+					return el, nil
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("no visible code input")
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 }

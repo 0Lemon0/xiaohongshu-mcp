@@ -17,26 +17,26 @@ func TestLoginSessions(t *testing.T) {
 		var l loginSessions
 		closed := 0
 
-		l.start("alice", func() { closed++ })
+		l.start("alice", func() { closed++ }, nil, nil)
 		assert.Equal(t, 0, closed, "第一个会话不该被关")
 
-		l.start("alice", func() {})
+		l.start("alice", func() {}, nil, nil)
 		assert.Equal(t, 1, closed, "开第二个时应关掉第一个")
 	})
 
 	t.Run("第一个会话无需关闭任何东西", func(t *testing.T) {
 		var l loginSessions
-		assert.NotPanics(t, func() { l.start("alice", func() {}) })
+		assert.NotPanics(t, func() { l.start("alice", func() {}, nil, nil) })
 	})
 
 	t.Run("会话结束后不会再被关第二次", func(t *testing.T) {
 		var l loginSessions
 		closed := 0
 
-		seq := l.start("alice", func() { closed++ })
+		seq := l.start("alice", func() { closed++ }, nil, nil)
 		l.finish("alice", seq)
 
-		l.start("alice", func() {})
+		l.start("alice", func() {}, nil, nil)
 		assert.Equal(t, 0, closed, "已结束的会话不该再被关闭")
 	})
 
@@ -44,14 +44,14 @@ func TestLoginSessions(t *testing.T) {
 		var l loginSessions
 		newClosed := 0
 
-		oldSeq := l.start("alice", func() {})
-		l.start("alice", func() { newClosed++ }) // 新会话上位
+		oldSeq := l.start("alice", func() {}, nil, nil)
+		l.start("alice", func() { newClosed++ }, nil, nil) // 新会话上位
 
 		// 旧会话此时才走完收尾，它必须认出自己已不是当前会话
 		l.finish("alice", oldSeq)
 
 		// 再开一个：如果上一步误清了登记，新会话就永远关不掉了
-		l.start("alice", func() {})
+		l.start("alice", func() {}, nil, nil)
 		assert.Equal(t, 1, newClosed, "新会话仍应被后来者关闭")
 	})
 
@@ -59,12 +59,12 @@ func TestLoginSessions(t *testing.T) {
 		var l loginSessions
 		aliceClosed := 0
 
-		l.start("alice", func() { aliceClosed++ })
-		l.start("bob", func() {})
+		l.start("alice", func() { aliceClosed++ }, nil, nil)
+		l.start("bob", func() {}, nil, nil)
 		assert.Equal(t, 0, aliceClosed, "bob 开会话不该关掉 alice 的")
 
 		// alice 自己的旧会话只被 alice 的新会话顶掉
-		l.start("alice", func() {})
+		l.start("alice", func() {}, nil, nil)
 		assert.Equal(t, 1, aliceClosed)
 	})
 
@@ -80,7 +80,7 @@ func TestLoginSessions(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				seq := l.start("alice", func() {})
+				seq := l.start("alice", func() {}, nil, nil)
 				mu.Lock()
 				seen[seq] = true
 				mu.Unlock()

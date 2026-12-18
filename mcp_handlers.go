@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/xpzouying/xiaohongshu-mcp/cookies"
 	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
 )
 
@@ -27,34 +26,17 @@ func parseVisibility(args map[string]interface{}) string {
 	return ""
 }
 
-// handleCheckLoginStatus 处理检查登录状态
-func (s *AppServer) handleCheckLoginStatus(ctx context.Context) *MCPToolResult {
-	logrus.Info("MCP: 检查登录状态")
-
-	status, err := s.xiaohongshuService.CheckLoginStatus(ctx)
+// handleSubmitLoginCode 提交登录短信验证码（扫码后风控人工介入）
+func (s *AppServer) handleSubmitLoginCode(ctx context.Context, code string) *MCPToolResult {
+	logrus.Info("MCP: 提交登录短信验证码")
+	result, err := s.xiaohongshuService.SubmitLoginCode(ctx, code)
 	if err != nil {
 		return &MCPToolResult{
-			Content: []MCPContent{{
-				Type: "text",
-				Text: "检查登录状态失败: " + err.Error(),
-			}},
+			Content: []MCPContent{{Type: "text", Text: err.Error()}},
 			IsError: true,
 		}
 	}
-
-	var resultText string
-	if status.IsLoggedIn {
-		resultText = fmt.Sprintf("✅ 已登录\n用户名: %s\n\n你可以使用其他功能了。", status.Username)
-	} else {
-		resultText = "❌ 未登录\n\n请使用 get_login_qrcode 工具获取二维码进行登录。"
-	}
-
-	return &MCPToolResult{
-		Content: []MCPContent{{
-			Type: "text",
-			Text: resultText,
-		}},
-	}
+	return marshalMCPResult(result, "验证码已提交")
 }
 
 // handleGetLoginQrcode 处理获取登录二维码请求。
@@ -104,28 +86,6 @@ func (s *AppServer) handleGetLoginQrcode(ctx context.Context) *MCPToolResult {
 			result.QRID, result.QRID)})
 	}
 	return &MCPToolResult{Content: contents}
-}
-
-// handleDeleteCookies 处理删除 cookies 请求，用于登录重置
-func (s *AppServer) handleDeleteCookies(ctx context.Context) *MCPToolResult {
-	logrus.Info("MCP: 删除 cookies，重置登录状态")
-
-	err := s.xiaohongshuService.DeleteCookies(ctx)
-	if err != nil {
-		return &MCPToolResult{
-			Content: []MCPContent{{Type: "text", Text: "删除 cookies 失败: " + err.Error()}},
-			IsError: true,
-		}
-	}
-
-	cookiePath := cookies.GetCookiesFilePath()
-	resultText := fmt.Sprintf("Cookies 已成功删除，登录状态已重置。\n\n删除的文件路径: %s\n\n下次操作时，需要重新登录。", cookiePath)
-	return &MCPToolResult{
-		Content: []MCPContent{{
-			Type: "text",
-			Text: resultText,
-		}},
-	}
 }
 
 // handlePublishContent 处理发布内容
@@ -780,21 +740,6 @@ func (s *AppServer) handleGetMyProfile(ctx context.Context, tab string, limit in
 			Text: string(jsonData),
 		}},
 	}
-}
-
-// handleGetUnreadCount 获取通知未读数
-func (s *AppServer) handleGetUnreadCount(ctx context.Context) *MCPToolResult {
-	logrus.Info("MCP: 获取通知未读数")
-
-	result, err := s.xiaohongshuService.GetUnreadCount(ctx)
-	if err != nil {
-		return &MCPToolResult{
-			Content: []MCPContent{{Type: "text", Text: "获取未读数失败: " + err.Error()}},
-			IsError: true,
-		}
-	}
-
-	return marshalMCPResult(result, "获取未读数")
 }
 
 // handleListNotifications 获取通知列表

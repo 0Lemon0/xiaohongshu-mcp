@@ -1,6 +1,11 @@
 package main
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/go-rod/rod"
+	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
+)
 
 // loginSessions 管理「已发出二维码、还在等扫码」的登录会话，按 uid 分桶。
 //
@@ -19,10 +24,12 @@ type loginSessions struct {
 type pendingLogin struct {
 	seq    uint64
 	cancel func()
+	action *xiaohongshu.LoginAction
+	page   *rod.Page
 }
 
 // start 结束该 uid 上一个待扫码会话（如果有），登记新的，返回本次会话的序号。
-func (l *loginSessions) start(uid string, cancel func()) uint64 {
+func (l *loginSessions) start(uid string, cancel func(), action *xiaohongshu.LoginAction, page *rod.Page) uint64 {
 	l.mu.Lock()
 	prev, had := l.sessions[uid]
 	l.seq++
@@ -30,7 +37,7 @@ func (l *loginSessions) start(uid string, cancel func()) uint64 {
 	if l.sessions == nil {
 		l.sessions = make(map[string]pendingLogin)
 	}
-	l.sessions[uid] = pendingLogin{seq: seq, cancel: cancel}
+	l.sessions[uid] = pendingLogin{seq: seq, cancel: cancel, action: action, page: page}
 	l.mu.Unlock()
 
 	// 放到锁外调用：取消动作会触发对方 goroutine 的收尾，避免相互等待
@@ -38,6 +45,17 @@ func (l *loginSessions) start(uid string, cancel func()) uint64 {
 		prev.cancel()
 	}
 	return seq
+}
+
+// waiting 返回该 uid 当前在等扫码的会话（含等待浏览器），没有则 nil。
+func (l *loginSessions) waiting(uid string) *pendingLogin {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w, ok := l.sessions[uid]
+	if !ok {
+		return nil
+	}
+	return &w
 }
 
 // finish 会话自己结束时清理登记。仅当它仍是该 uid 的当前会话才清，

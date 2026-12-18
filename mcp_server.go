@@ -83,6 +83,11 @@ type MyProfileArgs struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"翻页加载的目标条数（可选）。0或不填只取首屏；>0时滚动加载直到达到该条数或到底"`
 }
 
+// LoginCodeArgs 登录短信验证码参数
+type LoginCodeArgs struct {
+	Code string `json:"code" jsonschema:"用户手机收到的短信验证码"`
+}
+
 // CheckLoginSavedArgs 本地登录态检查参数
 type CheckLoginSavedArgs struct {
 	Since string `json:"since,omitempty" jsonschema:"时间下限（RFC3339）。仅当登录态保存时间晚于它才算已保存；不填只查文件是否存在"`
@@ -199,18 +204,23 @@ func withPanicRecovery[T any](
 
 // registerTools 注册所有 MCP 工具
 func registerTools(server *mcp.Server, appServer *AppServer) {
-	// 工具 1: 检查登录状态
+	// 工具: 提交登录短信验证码（扫码后风控人工介入）
 	mcp.AddTool(server,
 		&mcp.Tool{
-			Name:        "check_login_status",
-			Description: "检查小红书登录状态",
+			Name:        "submit_login_code",
+			Description: "提交小红书登录短信验证码。扫码后平台要求输入短信验证码时，把用户收到的验证码传入；验证通过后登录态自动保存",
 			Annotations: &mcp.ToolAnnotations{
-				Title:        "Check Login Status",
-				ReadOnlyHint: true,
+				Title: "Submit Login Code",
 			},
 		},
-		withPanicRecovery("check_login_status", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
-			result := appServer.handleCheckLoginStatus(ctx)
+		withPanicRecovery("submit_login_code", func(ctx context.Context, req *mcp.CallToolRequest, args LoginCodeArgs) (*mcp.CallToolResult, any, error) {
+			if args.Code == "" {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Content: []mcp.Content{&mcp.TextContent{Text: "缺少 code 参数"}},
+				}, nil, nil
+			}
+			result := appServer.handleSubmitLoginCode(ctx, args.Code)
 			return convertToMCPResult(result), nil, nil
 		}),
 	)
@@ -243,22 +253,6 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		},
 		withPanicRecovery("check_login_saved", func(ctx context.Context, req *mcp.CallToolRequest, args CheckLoginSavedArgs) (*mcp.CallToolResult, any, error) {
 			result := appServer.handleCheckLoginSaved(ctx, args.Since)
-			return convertToMCPResult(result), nil, nil
-		}),
-	)
-
-	// 工具 4: 删除 cookies（登录重置）
-	mcp.AddTool(server,
-		&mcp.Tool{
-			Name:        "delete_cookies",
-			Description: "删除 cookies 文件，重置登录状态。删除后需要重新登录。",
-			Annotations: &mcp.ToolAnnotations{
-				Title:           "Delete Cookies",
-				DestructiveHint: boolPtr(true),
-			},
-		},
-		withPanicRecovery("delete_cookies", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
-			result := appServer.handleDeleteCookies(ctx)
 			return convertToMCPResult(result), nil, nil
 		}),
 	)
@@ -536,27 +530,11 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	// 工具 15: 通知未读数
-	mcp.AddTool(server,
-		&mcp.Tool{
-			Name:        "get_unread_count",
-			Description: "获取通知未读数，返回「评论和@」「赞和收藏」「新增关注」三个分区各自的未读条数。不会清除未读标记。查看具体内容用 list_notifications。",
-			Annotations: &mcp.ToolAnnotations{
-				Title:        "Get Unread Count",
-				ReadOnlyHint: true,
-			},
-		},
-		withPanicRecovery("get_unread_count", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
-			result := appServer.handleGetUnreadCount(ctx)
-			return convertToMCPResult(result), nil, nil
-		}),
-	)
-
 	// 工具 16: 通知列表
 	mcp.AddTool(server,
 		&mcp.Tool{
 			Name:        "list_notifications",
-			Description: "获取通知列表。返回评论内容、评论者、以及对应笔记的 feed_id 和 xsec_token（可用于 get_feed_detail 读原帖）。已删除或不可见的条目会被过滤，过滤数量见 filtered 字段。注意：会清除该分区的未读标记，只需要未读数时用 get_unread_count。",
+			Description: "获取通知列表。返回评论内容、评论者、以及对应笔记的 feed_id 和 xsec_token（可用于 get_feed_detail 读原帖）。已删除或不可见的条目会被过滤，过滤数量见 filtered 字段。注意：会清除该分区的未读标记。",
 			Annotations: &mcp.ToolAnnotations{
 				Title:        "List Notifications",
 				ReadOnlyHint: true,
@@ -632,7 +610,7 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	logrus.Infof("Registered %d MCP tools", 21)
+	logrus.Infof("Registered %d MCP tools", 20)
 }
 
 // convertToMCPResult 将自定义的 MCPToolResult 转换为官方 SDK 的格式
