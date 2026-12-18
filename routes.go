@@ -39,7 +39,7 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 	// 使用标准库中间件拒绝跨站 MCP 请求。
 	mcpHTTPHandler := http.NewCrossOriginProtection().Handler(mcpHandler)
 	protected := router.Group("")
-	protected.Use(authMiddleware(appServer.authToken))
+	protected.Use(userAuthMiddleware(appServer.authToken))
 
 	protected.Any("/mcp", gin.WrapH(mcpHTTPHandler))
 	protected.Any("/mcp/*path", gin.WrapH(mcpHTTPHandler))

@@ -8,6 +8,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/xpzouying/headless_browser"
 	"github.com/xpzouying/xiaohongshu-mcp/cookies"
+	"github.com/xpzouying/xiaohongshu-mcp/users"
 )
 
 type browserConfig struct {
@@ -15,6 +16,8 @@ type browserConfig struct {
 	fingerprintSeed int
 	// proxy 代理地址；非空时启用。
 	proxy string
+	// user 多用户身份；非空时 cookies 路径与指纹 seed 按用户隔离。
+	user string
 }
 
 type Option func(*browserConfig)
@@ -30,6 +33,14 @@ func WithProxy(proxy string) Option {
 func WithFingerprintSeed(seed int) Option {
 	return func(c *browserConfig) {
 		c.fingerprintSeed = seed
+	}
+}
+
+// WithUser 绑定多用户身份：uid 非空时改用该用户的 cookies 文件，
+// 且未显式设 seed 时由 uid 派生稳定 seed。uid 合法性由调用方保证。
+func WithUser(uid string) Option {
+	return func(c *browserConfig) {
+		c.user = uid
 	}
 }
 
@@ -81,13 +92,20 @@ func NewBrowser(headless bool, options ...Option) *headless_browser.Browser {
 	}
 
 	// 固定指纹 seed（由调用方经 Option 传入，env 读取放在入口层）。
+	// 多用户未显式设 seed 时，由 uid 派生稳定 seed。
+	if cfg.fingerprintSeed <= 0 && cfg.user != "" {
+		cfg.fingerprintSeed = users.FingerprintSeed(cfg.user)
+	}
 	if cfg.fingerprintSeed > 0 {
 		opts = append(opts, headless_browser.WithFingerprintSeed(cfg.fingerprintSeed))
 		logrus.Infof("fingerprint seed pinned: %d", cfg.fingerprintSeed)
 	}
 
-	// 加载 cookies
+	// 加载 cookies；多用户时用该用户自己的文件。
 	cookiePath := cookies.GetCookiesFilePath()
+	if cfg.user != "" {
+		cookiePath = users.CookiePath(cfg.user)
+	}
 	cookieLoader := cookies.NewLoadCookie(cookiePath)
 
 	if data, err := cookieLoader.LoadCookies(); err == nil {
