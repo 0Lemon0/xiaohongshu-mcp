@@ -83,6 +83,11 @@ type MyProfileArgs struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"翻页加载的目标条数（可选）。0或不填只取首屏；>0时滚动加载直到达到该条数或到底"`
 }
 
+// CheckLoginSavedArgs 本地登录态检查参数
+type CheckLoginSavedArgs struct {
+	Since string `json:"since,omitempty" jsonschema:"时间下限（RFC3339）。仅当登录态保存时间晚于它才算已保存；不填只查文件是否存在"`
+}
+
 // PostCommentArgs 发表评论的参数
 type PostCommentArgs struct {
 	FeedID    string `json:"feed_id" jsonschema:"小红书笔记ID，从Feed列表获取"`
@@ -226,7 +231,23 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	// 工具 3: 删除 cookies（登录重置）
+	// 工具 3: 本地登录态检查（零浏览器成本）
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "check_login_saved",
+			Description: "检查当前用户本地登录态是否已保存（cookies 文件，不起浏览器）",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "Check Login Saved",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("check_login_saved", func(ctx context.Context, req *mcp.CallToolRequest, args CheckLoginSavedArgs) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleCheckLoginSaved(ctx, args.Since)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 4: 删除 cookies（登录重置）
 	mcp.AddTool(server,
 		&mcp.Tool{
 			Name:        "delete_cookies",
@@ -611,7 +632,7 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	logrus.Infof("Registered %d MCP tools", 20)
+	logrus.Infof("Registered %d MCP tools", 21)
 }
 
 // convertToMCPResult 将自定义的 MCPToolResult 转换为官方 SDK 的格式

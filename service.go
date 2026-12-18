@@ -110,6 +110,16 @@ func (s *XiaohongshuService) DeleteCookies(ctx context.Context) error {
 	return cookieLoader.DeleteCookies()
 }
 
+// HasSavedLogin 检查本地登录态文件是否存在，不起浏览器。
+// since 非零时要求文件保存时间晚于它（区分陈旧 cookie 与本次新扫码）。
+func (s *XiaohongshuService) HasSavedLogin(ctx context.Context, since time.Time) bool {
+	fi, err := os.Stat(cookiePathFor(ctx))
+	if err != nil {
+		return false
+	}
+	return since.IsZero() || fi.ModTime().After(since)
+}
+
 // CheckLoginStatus 检查登录状态
 func (s *XiaohongshuService) CheckLoginStatus(ctx context.Context) (*LoginStatusResponse, error) {
 	b := newBrowser(ctx)

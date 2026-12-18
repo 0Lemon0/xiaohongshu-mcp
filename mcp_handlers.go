@@ -889,3 +889,19 @@ func (s *AppServer) handleLikeNotification(ctx context.Context, commentID string
 
 	return marshalMCPResult(result, "点赞")
 }
+
+// handleCheckLoginSaved 处理本地登录态检查（零浏览器成本）
+func (s *AppServer) handleCheckLoginSaved(ctx context.Context, since string) *MCPToolResult {
+	logrus.Info("MCP: 检查本地登录态")
+	t := time.Time{}
+	if since != "" {
+		if parsed, err := time.Parse(time.RFC3339, since); err == nil {
+			t = parsed
+		}
+	}
+	text := "未保存登录态"
+	if s.xiaohongshuService.HasSavedLogin(ctx, t) {
+		text = "已保存登录态"
+	}
+	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: text}}}
+}
