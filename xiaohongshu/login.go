@@ -9,6 +9,7 @@ import (
 	"github.com/go-rod/rod"
 	rodinput "github.com/go-rod/rod/lib/input"
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 	"github.com/xpzouying/xiaohongshu-mcp/humanize"
 )
 
@@ -127,14 +128,24 @@ func (a *LoginAction) PollLoginState(ctx context.Context, onNeedCode func(bool))
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	needCode := false
+	errStreak := 0
 
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-ticker.C:
-			if el, err := pp.Element(".main-container .user .link-wrapper .channel"); err == nil && el != nil {
+			el, err := pp.Element(".main-container .user .link-wrapper .channel")
+			if err == nil && el != nil {
 				return true
+			}
+			if err != nil {
+				errStreak++
+				if errStreak == 1 || errStreak%20 == 0 {
+					logrus.Infof("登录轮询查询异常（连续 %d 次）: %v", errStreak, err)
+				}
+			} else {
+				errStreak = 0
 			}
 			if needCode {
 				continue
@@ -236,4 +247,42 @@ func firstVisibleInput(pp *rod.Page, selectors []string, wait time.Duration) (*r
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// DumpDom 结构化输出页面概要：URL、全部输入框（穿透 shadow DOM）、
+// iframe 清单（区分同源/跨域）、可见文本摘要。写选择器前先用它看真实结构。
+func (a *LoginAction) DumpDom(ctx context.Context) map[string]any {
+	pp := a.page.Context(ctx).Timeout(15 * time.Second)
+	res, err := pp.Eval(`() => {
+		const out = {url: location.href, inputs: [], iframes: [], text: (document.body ? document.body.innerText.slice(0, 400) : '')};
+		const desc = (el) => ({
+			tag: el.tagName, type: el.type || '', placeholder: el.placeholder || '',
+			id: el.id || '', cls: String(el.className || '').slice(0, 100),
+			visible: !!(el.offsetParent || el.getClientRects().length)
+		});
+		const walk = (root, path) => {
+			root.querySelectorAll('input').forEach(el => out.inputs.push({path, ...desc(el)}));
+			root.querySelectorAll('iframe').forEach(f => {
+				let child = null;
+				try { child = f.contentDocument; } catch (e) {}
+				if (child) {
+					out.iframes.push({src: String(f.src || '').slice(0, 120), path, sameOrigin: true});
+					walk(child, path + ' > iframe');
+				} else {
+					out.iframes.push({src: String(f.src || '').slice(0, 120), path, sameOrigin: false});
+				}
+			});
+			root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot, path + ' > shadow#' + (el.id || el.tagName)); });
+		};
+		walk(document, 'main');
+		return JSON.stringify(out);
+	}`)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(res.Value.String()), &out); err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	return out
 }

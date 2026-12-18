@@ -210,14 +210,19 @@ func (s *XiaohongshuService) waitScanInBackground(
 
 	go func() {
 		debugPath := filepath.Join(filepath.Dir(cookiePathFor(users.WithUser(context.Background(), uid))), "debug-last.png")
+		debugDir := filepath.Dir(debugPath)
 		go func() {
 			for ctxTimeout.Err() == nil {
 				if img, err := page.Screenshot(false, nil); err == nil {
 					_ = os.WriteFile(debugPath, img, 0644)
 				}
+				if data, err := json.MarshalIndent(loginAction.DumpDom(ctxTimeout), "", "  "); err == nil {
+					_ = os.WriteFile(filepath.Join(debugDir, "debug-dom.json"), data, 0644)
+				}
 				time.Sleep(5 * time.Second)
 			}
 			_ = os.Remove(debugPath)
+			_ = os.Remove(filepath.Join(debugDir, "debug-dom.json"))
 		}()
 		defer closeBrowser()
 		defer cancel()
