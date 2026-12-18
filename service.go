@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -208,12 +209,23 @@ func (s *XiaohongshuService) waitScanInBackground(
 	logrus.Infof("等待扫码登录（用户 %q），会话 #%d，超时 %s", uid, seq, timeout)
 
 	go func() {
+		debugPath := filepath.Join(filepath.Dir(cookiePathFor(users.WithUser(context.Background(), uid))), "debug-last.png")
+		go func() {
+			for ctxTimeout.Err() == nil {
+				if img, err := page.Screenshot(false, nil); err == nil {
+					_ = os.WriteFile(debugPath, img, 0644)
+				}
+				time.Sleep(5 * time.Second)
+			}
+			_ = os.Remove(debugPath)
+		}()
 		defer closeBrowser()
 		defer cancel()
 		defer s.logins.finish(uid, seq)
 
 		if loginAction.PollLoginState(ctxTimeout, func(needCode bool) {
 			s.logins.setNeedCode(uid, needCode)
+			logrus.Infof("会话 #%d 检测到验证码输入框（用户 %q）", seq, uid)
 		}) {
 			if err := saveCookies(users.WithUser(context.Background(), uid), page); err != nil {
 				logrus.Errorf("扫码成功但保存 cookies 失败，会话 #%d: %v", seq, err)
