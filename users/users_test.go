@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -68,4 +69,44 @@ func TestContextRoundTrip(t *testing.T) {
 
 	ctx := WithUser(context.Background(), "alice")
 	assert.Equal(t, "alice", FromContext(ctx))
+}
+
+func TestSignedToken(t *testing.T) {
+	secret := "s3cret"
+
+	t.Run("签发与校验往返", func(t *testing.T) {
+		tok := MintSignedToken(secret, "alice", 0)
+		uid, ok := ParseSignedToken(secret, tok)
+		assert.True(t, ok)
+		assert.Equal(t, "alice", uid)
+	})
+
+	t.Run("TTL 过期拒绝", func(t *testing.T) {
+		tok := MintSignedToken(secret, "alice", -time.Second)
+		_, ok := ParseSignedToken(secret, tok)
+		assert.False(t, ok)
+	})
+
+	t.Run("签名错误拒绝", func(t *testing.T) {
+		_, ok := ParseSignedToken(secret, "alice:0:deadbeef")
+		assert.False(t, ok)
+	})
+
+	t.Run("密钥不同拒绝", func(t *testing.T) {
+		tok := MintSignedToken(secret, "alice", 0)
+		_, ok := ParseSignedToken("other", tok)
+		assert.False(t, ok)
+	})
+
+	t.Run("空密钥不启用", func(t *testing.T) {
+		tok := MintSignedToken(secret, "alice", 0)
+		_, ok := ParseSignedToken("", tok)
+		assert.False(t, ok)
+	})
+
+	t.Run("非法 uid 拒绝", func(t *testing.T) {
+		tok := MintSignedToken(secret, "../evil", 0)
+		_, ok := ParseSignedToken(secret, tok)
+		assert.False(t, ok)
+	})
 }

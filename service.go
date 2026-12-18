@@ -55,6 +55,9 @@ type LoginQrcodeResponse struct {
 	Timeout    string `json:"timeout"`
 	IsLoggedIn bool   `json:"is_logged_in"`
 	Img        string `json:"img,omitempty"`
+	// QRID 登录二维码的短引用，业务侧可带用户 token 经
+	// GET /api/v1/login/qr/{qr_id} 取回图片（TTL 内有效）。
+	QRID string `json:"qr_id,omitempty"`
 }
 
 // PublishResponse 发布响应
@@ -158,13 +161,7 @@ func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeRe
 	}
 
 	timeout := 4 * time.Minute
-
-	if !loggedIn {
-		s.waitScanInBackground(ctx, loginAction, page, b.Close, timeout)
-		handedOff = true
-	}
-
-	return &LoginQrcodeResponse{
+	response := &LoginQrcodeResponse{
 		Timeout: func() string {
 			if loggedIn {
 				return "0s"
@@ -173,7 +170,21 @@ func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeRe
 		}(),
 		Img:        img,
 		IsLoggedIn: loggedIn,
-	}, nil
+	}
+
+	if !loggedIn {
+		qrID, err := loginQRs.set(users.FromContext(ctx), img)
+		if err != nil {
+			// 存不进去不影响主流程：还有 data URL 图片内容可用
+			logrus.Warnf("缓存登录二维码失败（qr_id 不可用，请用图片数据）: %v", err)
+		} else {
+			response.QRID = qrID
+		}
+		s.waitScanInBackground(ctx, loginAction, page, b.Close, timeout)
+		handedOff = true
+	}
+
+	return response, nil
 }
 
 // waitScanInBackground 在后台等用户扫码，扫上了就存到该用户的 cookie 文件。

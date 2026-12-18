@@ -13,10 +13,13 @@ import (
 	"github.com/xpzouying/xiaohongshu-mcp/users"
 )
 
-// userAuthMiddleware 多用户鉴权：
-//   - XHS_USERS 配置了 "uid:token,uid2:token2" 时逐条常数时间比对，命中即绑定该 uid；
-//   - AUTH_TOKEN（master token）始终有效，命中则走单用户兼容路径（uid 为空）；
-//   - 两者都未配置时不鉴权（与上游行为一致）。
+// userAuthMiddleware 多用户鉴权，按优先级：
+//  1. XHS_TOKEN_SECRET 模式：校验业务侧签发的 "uid:expiry:hmac" token，
+//     无需静态用户表——业务系统（如 velox）给每个用户签发并保管 token，
+//     MCP 侧只持密钥，加用户不需要改任何配置；
+//  2. XHS_USERS 静态模式："uid:token,uid2:token2" 逐条常数时间比对；
+//  3. AUTH_TOKEN（master token）：走单用户兼容路径（uid 为空）；
+//  4. 都未配置时不鉴权（与上游行为一致）。
 //
 // 认证通过后 uid 注入 request context，后续所有浏览器会话按用户隔离。
 func userAuthMiddleware(masterToken string) gin.HandlerFunc {
@@ -24,7 +27,10 @@ func userAuthMiddleware(masterToken string) gin.HandlerFunc {
 	if err != nil {
 		logrus.Warnf("%s 存在无效条目，已跳过: %v", users.UsersEnv, err)
 	}
-	if len(userTokens) > 0 {
+	tokenSecret := os.Getenv(users.TokenSecretEnv)
+	if tokenSecret != "" {
+		logrus.Infof("dynamic signed-token auth enabled (%s)", users.TokenSecretEnv)
+	} else if len(userTokens) > 0 {
 		logrus.Infof("multi-user auth enabled: %d users", len(userTokens))
 	}
 
@@ -35,7 +41,7 @@ func userAuthMiddleware(masterToken string) gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		if len(entries) == 0 && masterToken == "" {
+		if tokenSecret == "" && len(entries) == 0 && masterToken == "" {
 			c.Next()
 			return
 		}
@@ -47,7 +53,7 @@ func userAuthMiddleware(masterToken string) gin.HandlerFunc {
 			return
 		}
 
-		uid, ok := resolveUser([]byte(credentials), master, entries)
+		uid, ok := resolveUser(credentials, tokenSecret, master, entries)
 		if !ok {
 			rejectAuth(c)
 			return
@@ -63,13 +69,16 @@ func userAuthMiddleware(masterToken string) gin.HandlerFunc {
 	}
 }
 
-// resolveUser 按常数时间比对定位 token 归属；master token 命中返回空 uid。
-func resolveUser(cred, master []byte, entries map[string][]byte) (string, bool) {
-	if len(master) > 0 && subtle.ConstantTimeCompare(cred, master) == 1 {
+// resolveUser 定位 token 归属：签名 token → 静态表 → master token。
+func resolveUser(cred, tokenSecret string, master []byte, entries map[string][]byte) (string, bool) {
+	if uid, ok := users.ParseSignedToken(tokenSecret, cred); ok {
+		return uid, true
+	}
+	if len(master) > 0 && subtle.ConstantTimeCompare([]byte(cred), master) == 1 {
 		return "", true
 	}
 	for uid, token := range entries {
-		if subtle.ConstantTimeCompare(cred, token) == 1 {
+		if subtle.ConstantTimeCompare([]byte(cred), token) == 1 {
 			return uid, true
 		}
 	}

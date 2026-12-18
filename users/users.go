@@ -2,19 +2,28 @@ package users
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // 多用户身份：由鉴权中间件从每用户的 Bearer token 解析出 uid，经 context
 // 传到浏览器工厂，决定该用户独立的 cookies 路径与指纹 seed。
 // uid 为空 = 单用户兼容模式，行为与上游完全一致。
 
-// UsersEnv 多用户配置环境变量，格式 "uid:token,uid2:token2"。
+// UsersEnv 多用户静态配置环境变量，格式 "uid:token,uid2:token2"。
 const UsersEnv = "XHS_USERS"
+
+// TokenSecretEnv 动态签名密钥环境变量（业务侧发 token 模式）。
+// 设置后 MCP 接受 "uid:expiry:hmac" 形态的 token，无需静态用户表。
+const TokenSecretEnv = "XHS_TOKEN_SECRET"
 
 // usersDirEnv 用户数据基目录环境变量，默认 "users"。
 const usersDirEnv = "XHS_USERS_DIR"
@@ -82,6 +91,52 @@ func ParseTokens(s string) (map[string]string, error) {
 		err = fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return tokens, err
+}
+
+// ParseSignedToken 校验业务侧签发的 token，格式 "uid:expiry:hmac_hex"。
+// expiry 是 unix 秒（0 = 永久）；hmac 覆盖 "uid:expiry"。返回签出的 uid。
+func ParseSignedToken(secret, token string) (string, bool) {
+	if secret == "" {
+		return "", false
+	}
+
+	parts := strings.Split(token, ":")
+	if len(parts) != 3 {
+		return "", false
+	}
+	uid, expStr, sig := parts[0], parts[1], parts[2]
+	if !ValidUID(uid) {
+		return "", false
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(uid + ":" + expStr))
+	want := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(want), []byte(sig)) {
+		return "", false
+	}
+
+	if expStr != "0" {
+		exp, err := strconv.ParseInt(expStr, 10, 64)
+		if err != nil || exp < time.Now().Unix() {
+			return "", false
+		}
+	}
+	return uid, true
+}
+
+// MintSignedToken 按 ParseSignedToken 的规则签发 token。
+// ttl=0 签永久 token；ttl>0 到期失效；ttl<0 直接签出已过期的 token（测试用）。
+// 业务侧（如 velox）照此规则给用户发凭证。
+func MintSignedToken(secret, uid string, ttl time.Duration) string {
+	exp := int64(0)
+	if ttl != 0 {
+		exp = time.Now().Add(ttl).Unix()
+	}
+	expStr := strconv.FormatInt(exp, 10)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(uid + ":" + expStr))
+	return uid + ":" + expStr + ":" + hex.EncodeToString(mac.Sum(nil))
 }
 
 // CookiePath 返回 uid 的 cookies 文件路径。基目录取 usersDirEnv（默认 "users"）。

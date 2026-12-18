@@ -1,31 +1,46 @@
 # 多用户模式部署指南
 
 默认单用户模式与上游完全一致：`AUTH_TOKEN` 一个 token、全局一份 cookies。
-配置 `XHS_USERS` 后进入多用户模式，每个用户各自扫码登录、各自独立的
-登录态与浏览器指纹。
+多用户模式下每个用户各自扫码登录、各自独立的登录态与浏览器指纹。
 
-## 配置
+## 两种多用户配置（可同时启用）
+
+### A. 动态签名 token（推荐，登录态绑定完全由业务侧管理）
+
+MCP 只持一个签名密钥，**零用户配置**。业务系统（如 velox）给每个用户
+签发并保管 token，签进用户记录：
 
 ```bash
-# 用户与 token 映射，格式 "uid:token"，逗号分隔
-XHS_USERS=alice:token-alice,bob:token-bob
-
-# 可选：用户数据基目录（默认 "users"，即容器/进程工作目录下的 users/）
-XHS_USERS_DIR=/data/users
-
-# 可选：master token，命中它走单用户兼容路径（uid 为空，用上游默认 cookies 路径）
-AUTH_TOKEN=master-token
+XHS_TOKEN_SECRET=<随机密钥，与业务侧共享>
 ```
 
-约束：
+token 格式 `uid:expiry:hmac_hex`，hmac-sha256 覆盖 `uid:expiry`，
+expiry 为 unix 秒（0 = 永久）。签发参考（Python）：
 
-- uid 只能用字母、数字、`-`、`_`（用作目录名，防路径穿越），非法条目启动时跳过并告警。
-- 同一 token 只能属于一个用户，重复条目跳过。
-- token 比对为常数时间，token 不出现在日志里。
+```python
+import hmac, hashlib, time
+
+def mint(secret: str, uid: str, ttl: int = 0) -> str:
+    exp = int(time.time() + ttl) if ttl > 0 else 0
+    msg = f"{uid}:{exp}"
+    sig = hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
+    return f"{uid}:{exp}:{sig}"
+```
+
+uid 只能含字母、数字、`-`、`_`。加用户 = 业务侧签个新 token，MCP 什么都不用改。
+
+### B. 静态用户表
+
+```bash
+XHS_USERS=alice:token-alice,bob:token-bob
+```
+
+同一 token 只能属于一个用户；`AUTH_TOKEN`（若设置）作为 master token
+走单用户兼容路径。三种模式可并存，按签名 token → 静态表 → master 顺序匹配。
 
 ## 每用户的数据
 
-`XHS_USERS_DIR` 下每个用户一个目录，只含一个文件：
+`XHS_USERS_DIR`（默认 "users"）下每个用户一个目录，只含一个文件：
 
 ```
 users/
@@ -36,22 +51,35 @@ users/
 容器部署时把基目录挂成卷即可持久化所有用户的登录态。
 `delete_cookies` 工具只删除调用者自己的 cookies 文件。
 
-## 登录流程
+## 登录流程与二维码短引用
 
-用户在 agent 对话中触发 `get_login_qrcode`，二维码图片（Base64）作为工具
-结果返回，直接渲染在对话里；用户用小红书 App 扫码后，后台等待的浏览器会
-把 cookies 存到该用户目录。同一用户重复取码会顶掉上一个待扫码会话，
-不同用户互不影响。
+用户在 agent 对话中触发 `get_login_qrcode`，工具结果包含：
 
-浏览器指纹 seed：全局 `XHS_FP_SEED` 优先；未设时按 uid 派生稳定值，
-同一用户每次同一套指纹。
+1. 图片内容块（能渲染的客户端直接显示）
+2. 文本块：**8 字符 qr_id** 短引用 + 截止时间
+
+业务侧的推送工具只需接收 qr_id（模型抄 8 个字符不会出错），后端带
+该用户的 Bearer token 取回图片：
+
+```
+GET /api/v1/login/qr/{qr_id}
+Authorization: Bearer <该用户的 token>
+→ image/png（5 分钟内有效，新取码顶掉旧码）
+```
+
+取回 PNG 后自行转 data URL 展示。同一用户重复取码会顶掉上一个待扫码
+会话，不同用户互不影响。扫码成功后 cookies 存入该用户目录，之后该
+用户的所有工具调用自动携带登录态。
+
+浏览器指纹 seed：全局 `XHS_FP_SEED` 优先；未设时优先沿用该用户
+cookies 文件里已绑定的 seed（保持登录会话指纹一致），没有才由 uid 派生。
 
 ## 客户端接入
 
 每个用户拿自己的 token 接入同一个 MCP 端点：
 
 ```
-Authorization: Bearer token-alice
+Authorization: Bearer alice:1734440000:9f2a...
 ```
 
-velox 等按用户配置 MCP 凭证的 agent，给每个用户配各自的 token 即可。
+velox 等按用户配置 MCP 凭证的 agent，把签名 token 存进用户记录即可。

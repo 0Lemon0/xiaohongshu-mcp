@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/xpzouying/xiaohongshu-mcp/cookies"
+	"github.com/xpzouying/xiaohongshu-mcp/users"
 	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
 
 	"github.com/gin-gonic/gin"
@@ -419,4 +420,21 @@ func queryLimit(c *gin.Context) int {
 		return 0
 	}
 	return n
+}
+
+// loginQrImageHandler [GET /api/v1/login/qr/:qr_id] 返回该用户当前的登录二维码 PNG。
+// 需带该用户的 Bearer token（走统一鉴权中间件）；二维码与 uid 绑定，
+// 过期或已换新码返回 404。
+func (s *AppServer) loginQrImageHandler(c *gin.Context) {
+	uid := users.FromContext(c.Request.Context())
+	qrID := c.Param("qr_id")
+
+	png, ok := loginQRs.get(uid, qrID)
+	if !ok {
+		respondError(c, http.StatusNotFound, "QR_NOT_FOUND",
+			"二维码不存在或已过期", nil)
+		return
+	}
+
+	c.Data(http.StatusOK, "image/png", png)
 }

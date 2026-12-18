@@ -85,10 +85,10 @@ func (s *AppServer) handleGetLoginQrcode(ctx context.Context) *MCPToolResult {
 		return now.Add(d).Format("2006-01-02 15:04:05")
 	}()
 
-	// 文本提示 + 图片 + 原始 data URL 文本。
-	// data URL 单独放一个文本块：部分 MCP 客户端只把 ImageContent 当图像
-	// 喂给模型（模型看得见但读不出 base64），或直接丢弃；文本块保证
-	// 模型能拿到原始数据转发给其他工具（如推送展示）。
+	// 文本提示 + 图片 + qr_id 短引用。
+	// 模型只需要把 8 字符 qr_id 转发给业务侧的推送工具，由推送服务端
+	// 带用户 token 走 GET /api/v1/login/qr/{qr_id} 取回 PNG——
+	// 避免模型抄写长 base64 出错。图片块留给能直接渲染的客户端。
 	contents := []MCPContent{
 		{Type: "text", Text: "请用小红书 App 在 " + deadline + " 前扫码登录 👇"},
 		{
@@ -96,7 +96,12 @@ func (s *AppServer) handleGetLoginQrcode(ctx context.Context) *MCPToolResult {
 			MimeType: "image/png",
 			Data:     strings.TrimPrefix(result.Img, "data:image/png;base64,"),
 		},
-		{Type: "text", Text: result.Img},
+	}
+	if result.QRID != "" {
+		contents = append(contents, MCPContent{Type: "text", Text: fmt.Sprintf(
+			"二维码短引用 qr_id: %s\n\n如需向用户展示二维码，把 qr_id 传给推送工具；"+
+				"推送服务端用 GET /api/v1/login/qr/%s（携带该用户的 Bearer token）取回 PNG 图片。",
+			result.QRID, result.QRID)})
 	}
 	return &MCPToolResult{Content: contents}
 }
