@@ -92,7 +92,8 @@ func (a *LoginAction) Login(ctx context.Context) error {
 }
 
 func (a *LoginAction) FetchQrcodeImage(ctx context.Context) (string, bool, error) {
-	pp := a.page.Context(ctx)
+	// 取码全程限时：风控墙会让二维码永不出现，无限挂会把调用方拖到超时
+	pp := a.page.Context(ctx).Timeout(45 * time.Second)
 
 	// 导航到小红书首页，这会触发二维码弹窗
 	pp.MustNavigate("https://www.xiaohongshu.com/explore").MustWaitLoad()
@@ -103,7 +104,15 @@ func (a *LoginAction) FetchQrcodeImage(ctx context.Context) (string, bool, error
 		return "", true, nil
 	}
 
-	src, err := pp.MustElement(".login-container .qrcode-img").Attribute("src")
+	if strings.Contains(pp.MustInfo().URL, "/website-login/captcha") {
+		return "", false, errors.New("小红书触发了安全验证（验证码墙），当前出口 IP 被风控，无法获取登录二维码，请稍后重试")
+	}
+
+	el, err := pp.Element(".login-container .qrcode-img")
+	if err != nil {
+		return "", false, errors.Wrap(err, "get qrcode element failed")
+	}
+	src, err := el.Attribute("src")
 	if err != nil {
 		return "", false, errors.Wrap(err, "get qrcode src failed")
 	}
