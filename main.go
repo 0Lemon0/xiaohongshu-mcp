@@ -4,6 +4,9 @@ import (
 	"flag"
 	"os"
 
+	// 内嵌时区数据：容器内不装 tzdata 也能让 logrus/GIN 按 TZ 显示本地时间
+	_ "time/tzdata"
+
 	"github.com/sirupsen/logrus"
 	"github.com/xpzouying/xiaohongshu-mcp/browser"
 	"github.com/xpzouying/xiaohongshu-mcp/configs"
