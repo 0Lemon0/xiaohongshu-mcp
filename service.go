@@ -122,13 +122,20 @@ func (s *XiaohongshuService) SubmitLoginCode(ctx context.Context, code string) (
 	return &SubmitLoginCodeResponse{Submitted: true, Message: "验证码已提交，验证通过后登录态自动保存"}, nil
 }
 
-// PageView 截取该用户等待扫码浏览器的当前画面。无进行中会话返回错误。
+// PageView 截取该用户浏览器当前画面：优先等待扫码会话，其次业务工具的活动页。
 func (s *XiaohongshuService) PageView(uid string) ([]byte, error) {
-	w := s.logins.waiting(uid)
-	if w == nil {
-		return nil, fmt.Errorf("当前没有进行中的扫码登录会话")
+	if w := s.logins.waiting(uid); w != nil {
+		return w.page.Screenshot(false, nil)
 	}
-	return w.page.Screenshot(false, nil)
+	if p := liveViewGet(uid); p != nil {
+		img, err := p.Screenshot(false, nil)
+		if err != nil {
+			liveViewClear(uid)
+			return nil, err
+		}
+		return img, nil
+	}
+	return nil, fmt.Errorf("当前无活动浏览器会话（agent 调用工具时自动出现画面）")
 }
 
 // LoginState 返回该 uid 的扫码会话状态与本地登录态判定。
@@ -158,7 +165,7 @@ func (s *XiaohongshuService) HasSavedLogin(ctx context.Context, since time.Time)
 
 // GetLoginQrcode 获取登录的扫码二维码
 func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	// 建页和取码都可能 panic。只有后台接手扫码后，才由它关闭浏览器。
 	handedOff := false
 	defer func() {
@@ -167,7 +174,6 @@ func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeRe
 		}
 	}()
 
-	page := b.NewPage()
 	loginAction := xiaohongshu.NewLogin(page)
 
 	img, loggedIn, err := loginAction.FetchQrcodeImage(ctx)
@@ -328,10 +334,9 @@ func (s *XiaohongshuService) processImages(images []string) ([]string, error) {
 
 // publishContent 执行内容发布
 func (s *XiaohongshuService) publishContent(ctx context.Context, content xiaohongshu.PublishImageContent) error {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action, err := xiaohongshu.NewPublishImageAction(page)
 	if err != nil {
@@ -408,10 +413,9 @@ func (s *XiaohongshuService) PublishVideo(ctx context.Context, req *PublishVideo
 
 // publishVideo 执行视频发布
 func (s *XiaohongshuService) publishVideo(ctx context.Context, content xiaohongshu.PublishVideoContent) error {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action, err := xiaohongshu.NewPublishVideoAction(page)
 	if err != nil {
@@ -423,10 +427,9 @@ func (s *XiaohongshuService) publishVideo(ctx context.Context, content xiaohongs
 
 // ListFeeds 获取Feeds列表
 func (s *XiaohongshuService) ListFeeds(ctx context.Context) (*FeedsListResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewFeedsListAction(page)
 
@@ -445,10 +448,9 @@ func (s *XiaohongshuService) ListFeeds(ctx context.Context) (*FeedsListResponse,
 }
 
 func (s *XiaohongshuService) SearchFeeds(ctx context.Context, keyword string, filters ...xiaohongshu.FilterOption) (*FeedsListResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewSearchAction(page)
 
@@ -472,10 +474,9 @@ func (s *XiaohongshuService) GetFeedDetail(ctx context.Context, feedID, xsecToke
 
 // GetFeedDetailWithConfig 使用配置获取Feed详情
 func (s *XiaohongshuService) GetFeedDetailWithConfig(ctx context.Context, feedID, xsecToken string, loadAllComments bool, config xiaohongshu.CommentLoadConfig) (*FeedDetailResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewFeedDetailAction(page)
 
@@ -499,10 +500,9 @@ func (s *XiaohongshuService) UserProfile(ctx context.Context, userID, xsecToken,
 		return nil, err
 	}
 
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewUserProfileAction(page)
 
@@ -522,10 +522,9 @@ func (s *XiaohongshuService) UserProfile(ctx context.Context, userID, xsecToken,
 
 // PostCommentToFeed 发表评论到Feed
 func (s *XiaohongshuService) PostCommentToFeed(ctx context.Context, feedID, xsecToken, content string) (*PostCommentResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewCommentFeedAction(page)
 
@@ -538,10 +537,9 @@ func (s *XiaohongshuService) PostCommentToFeed(ctx context.Context, feedID, xsec
 
 // LikeFeed 点赞笔记
 func (s *XiaohongshuService) LikeFeed(ctx context.Context, feedID, xsecToken string) (*ActionResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewLikeAction(page)
 	if err := action.Like(ctx, feedID, xsecToken); err != nil {
@@ -552,10 +550,9 @@ func (s *XiaohongshuService) LikeFeed(ctx context.Context, feedID, xsecToken str
 
 // UnlikeFeed 取消点赞笔记
 func (s *XiaohongshuService) UnlikeFeed(ctx context.Context, feedID, xsecToken string) (*ActionResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewLikeAction(page)
 	if err := action.Unlike(ctx, feedID, xsecToken); err != nil {
@@ -566,10 +563,9 @@ func (s *XiaohongshuService) UnlikeFeed(ctx context.Context, feedID, xsecToken s
 
 // FavoriteFeed 收藏笔记
 func (s *XiaohongshuService) FavoriteFeed(ctx context.Context, feedID, xsecToken string) (*ActionResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewFavoriteAction(page)
 	if err := action.Favorite(ctx, feedID, xsecToken); err != nil {
@@ -580,10 +576,9 @@ func (s *XiaohongshuService) FavoriteFeed(ctx context.Context, feedID, xsecToken
 
 // UnfavoriteFeed 取消收藏笔记
 func (s *XiaohongshuService) UnfavoriteFeed(ctx context.Context, feedID, xsecToken string) (*ActionResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewFavoriteAction(page)
 	if err := action.Unfavorite(ctx, feedID, xsecToken); err != nil {
@@ -594,10 +589,9 @@ func (s *XiaohongshuService) UnfavoriteFeed(ctx context.Context, feedID, xsecTok
 
 // ReplyCommentToFeed 回复指定评论
 func (s *XiaohongshuService) ReplyCommentToFeed(ctx context.Context, feedID, xsecToken, commentID, userID, content string) (*ReplyCommentResponse, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	action := xiaohongshu.NewCommentFeedAction(page)
 
@@ -616,10 +610,9 @@ func (s *XiaohongshuService) ReplyCommentToFeed(ctx context.Context, feedID, xse
 
 // GetUnreadCount 获取通知未读数
 func (s *XiaohongshuService) GetUnreadCount(ctx context.Context) (*xiaohongshu.NotificationCount, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewNotificationAction(page).UnreadCount(ctx)
 }
@@ -631,50 +624,45 @@ func (s *XiaohongshuService) ListNotifications(ctx context.Context, tab string, 
 		return nil, err
 	}
 
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewNotificationAction(page).List(ctx, parsed, limit)
 }
 
 // GetCreatorStats 获取创作者中心数据看板
 func (s *XiaohongshuService) GetCreatorStats(ctx context.Context, days int) (*xiaohongshu.CreatorStats, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewCreatorStatsAction(page).Overview(ctx, days)
 }
 
 // GetNoteStats 获取单篇笔记的数据详情
 func (s *XiaohongshuService) GetNoteStats(ctx context.Context, noteID string) (*xiaohongshu.NoteStats, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewCreatorStatsAction(page).Note(ctx, noteID)
 }
 
 // LikeNotification 给通知里的评论点赞或取消点赞
 func (s *XiaohongshuService) LikeNotification(ctx context.Context, commentID string, unlike bool) (*xiaohongshu.NotificationLikeResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewNotificationAction(page).Like(ctx, commentID, unlike)
 }
 
 // ReplyNotification 在通知页就地回复评论
 func (s *XiaohongshuService) ReplyNotification(ctx context.Context, commentID, content string) (*xiaohongshu.NotificationReplyResult, error) {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return xiaohongshu.NewNotificationAction(page).Reply(ctx, commentID, content)
 }
@@ -692,6 +680,14 @@ func newBrowser(ctx context.Context) *headless_browser.Browser {
 		opts = append(opts, browser.WithUser(uid))
 	}
 	return browser.NewBrowser(configs.IsHeadless(), opts...)
+}
+
+// newBrowserWithPage 创建业务浏览器与其页面，并注册到活动页表供 page-view 截图。
+func newBrowserWithPage(ctx context.Context) (*headless_browser.Browser, *rod.Page) {
+	b := newBrowser(ctx)
+	page := b.NewPage()
+	liveViewSet(users.FromContext(ctx), page)
+	return b, page
 }
 
 // saveCookies 把页面 cookies 存到 ctx 所属用户的文件。
@@ -712,10 +708,9 @@ func saveCookies(ctx context.Context, page *rod.Page) error {
 
 // withBrowserPage 执行需要浏览器页面的操作的通用函数
 func withBrowserPage(ctx context.Context, fn func(*rod.Page) error) error {
-	b := newBrowser(ctx)
+	b, page := newBrowserWithPage(ctx)
 	defer b.Close()
 
-	page := b.NewPage()
 
 	return fn(page)
 }
