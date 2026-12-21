@@ -44,6 +44,9 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 	protected.Any("/mcp", gin.WrapH(mcpHTTPHandler))
 	protected.Any("/mcp/*path", gin.WrapH(mcpHTTPHandler))
 
+	// 调试：实时查看等待扫码的浏览器画面（query token 自鉴权）
+	router.GET("/debug/page-view", appServer.pageViewHandler)
+
 	// API 路由组
 	api := protected.Group("/api/v1")
 	{

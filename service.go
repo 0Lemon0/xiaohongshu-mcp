@@ -122,6 +122,15 @@ func (s *XiaohongshuService) SubmitLoginCode(ctx context.Context, code string) (
 	return &SubmitLoginCodeResponse{Submitted: true, Message: "验证码已提交，验证通过后登录态自动保存"}, nil
 }
 
+// PageView 截取该用户等待扫码浏览器的当前画面。无进行中会话返回错误。
+func (s *XiaohongshuService) PageView(uid string) ([]byte, error) {
+	w := s.logins.waiting(uid)
+	if w == nil {
+		return nil, fmt.Errorf("当前没有进行中的扫码登录会话")
+	}
+	return w.page.Screenshot(false, nil)
+}
+
 // LoginState 返回该 uid 的扫码会话状态与本地登录态判定。
 // state: no_session（无进行中会话）/ waiting_scan（已出码待扫码）/
 // waiting_code（已扫码，页面出现验证码输入框）。
