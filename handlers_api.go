@@ -1,9 +1,7 @@
 package main
 
 import (
-	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 
 	"github.com/xpzouying/xiaohongshu-mcp/users"
@@ -12,45 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 )
-
-// pageViewHandler GET /debug/page-view?token=<用户签名token>[&raw=1]
-// 图形化查看等待扫码的浏览器实时画面（HTML 页为 700ms 自动刷新的截图，raw=1 返回 PNG）。
-func (s *AppServer) pageViewHandler(c *gin.Context) {
-	uid, ok := users.ParseSignedToken(os.Getenv(users.TokenSecretEnv), c.Query("token"))
-	if !ok {
-		c.String(http.StatusUnauthorized, "token 无效")
-		return
-	}
-	if c.Query("raw") != "" {
-		img, err := s.xiaohongshuService.PageView(uid)
-		if err != nil {
-			c.String(http.StatusNotFound, err.Error())
-			return
-		}
-		c.Data(http.StatusOK, "image/png", img)
-		return
-	}
-	token := c.Query("token")
-	html := fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>xhs 浏览器实时画面</title>
-<style>body{margin:0;background:#151519;color:#ccc;font:13px/1.6 monospace;text-align:center}img{max-width:100%%}#st{padding:8px}</style>
-<p id="st">connecting…</p><img id="v" style="display:none">
-<script>
-const T=%q;
-const pollStatus = async () => {
-	const r = await fetch('/debug/page-view?token='+encodeURIComponent(T));
-	document.getElementById('st').textContent = r.ok ? '' : await r.text();
-};
-const refresh = () => {
-	const v = document.getElementById('v');
-	v.onload = () => { v.style.display = 'inline-block'; pollStatus(); };
-	v.onerror = () => { v.style.display = 'none'; pollStatus(); };
-	v.src = '/debug/page-view?raw=1&token=' + encodeURIComponent(T) + '&n=' + Date.now();
-};
-refresh();
-setInterval(refresh, 700);
-</script>`, token)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(html))
-}
 
 // respondError 返回错误响应
 func respondError(c *gin.Context, statusCode int, code, message string, details any) {

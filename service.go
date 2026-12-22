@@ -122,22 +122,6 @@ func (s *XiaohongshuService) SubmitLoginCode(ctx context.Context, code string) (
 	return &SubmitLoginCodeResponse{Submitted: true, Message: "验证码已提交，验证通过后登录态自动保存"}, nil
 }
 
-// PageView 截取该用户浏览器当前画面：优先等待扫码会话，其次业务工具的活动页。
-func (s *XiaohongshuService) PageView(uid string) ([]byte, error) {
-	if w := s.logins.waiting(uid); w != nil {
-		return w.page.Screenshot(false, nil)
-	}
-	if p := liveViewGet(uid); p != nil {
-		img, err := p.Screenshot(false, nil)
-		if err != nil {
-			liveViewClear(uid)
-			return nil, err
-		}
-		return img, nil
-	}
-	return nil, fmt.Errorf("当前无活动浏览器会话（agent 调用工具时自动出现画面）")
-}
-
 // LoginState 返回该 uid 的扫码会话状态与本地登录态判定。
 // state: no_session（无进行中会话）/ waiting_scan（已出码待扫码）/
 // waiting_code（已扫码，页面出现验证码输入框）。
@@ -682,11 +666,10 @@ func newBrowser(ctx context.Context) *headless_browser.Browser {
 	return browser.NewBrowser(configs.IsHeadless(), opts...)
 }
 
-// newBrowserWithPage 创建业务浏览器与其页面，并注册到活动页表供 page-view 截图。
+// newBrowserWithPage 创建业务浏览器与其页面。
 func newBrowserWithPage(ctx context.Context) (*headless_browser.Browser, *rod.Page) {
 	b := newBrowser(ctx)
 	page := b.NewPage()
-	liveViewSet(users.FromContext(ctx), page)
 	return b, page
 }
 

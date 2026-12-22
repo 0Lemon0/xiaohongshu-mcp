@@ -206,26 +206,3 @@ func TestMCPRejectsNullJSONKey(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code, "含 NUL 的 JSON 键应被拒绝")
 }
 
-// TestPageViewTokenAuth 固定 page-view 的 query token 鉴权语义。
-func TestPageViewTokenAuth(t *testing.T) {
-	t.Setenv(users.TokenSecretEnv, "test-secret")
-	router := setupRoutes(NewAppServer(NewXiaohongshuService(), ""))
-
-	uid := "alice"
-	tok := users.MintSignedToken("test-secret", uid, 0)
-
-	minted := httptest.NewRequest(http.MethodGet, "/debug/page-view?token="+tok+"&raw=1", nil)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, minted)
-	assert.Equal(t, http.StatusNotFound, recorder.Code, "token 有效但无进行中会话 → 404（raw 分支）")
-
-	view := httptest.NewRequest(http.MethodGet, "/debug/page-view?token="+tok, nil)
-	recorder = httptest.NewRecorder()
-	router.ServeHTTP(recorder, view)
-	assert.Equal(t, http.StatusOK, recorder.Code, "查看器页面恒 200")
-
-	bad := httptest.NewRequest(http.MethodGet, "/debug/page-view?token=invalid", nil)
-	recorder = httptest.NewRecorder()
-	router.ServeHTTP(recorder, bad)
-	assert.Equal(t, http.StatusUnauthorized, recorder.Code, "无效 token → 401")
-}
